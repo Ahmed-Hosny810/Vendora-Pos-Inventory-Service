@@ -33,7 +33,9 @@ namespace Pos.InventoryService.Infrastructure.Persistence.Repositories
         public Task<StockReservation?> GetByReferenceIdAsync(
             Guid tenantId, Guid referenceId, CancellationToken cancellationToken)
         {
-            return _context.StockReservations.SingleOrDefaultAsync(
+            return _context.StockReservations
+                .Include(r=>r.Items)
+                .SingleOrDefaultAsync(
                 x => x.TenantId == tenantId && x.ReferenceId == referenceId,
                 cancellationToken);
         }

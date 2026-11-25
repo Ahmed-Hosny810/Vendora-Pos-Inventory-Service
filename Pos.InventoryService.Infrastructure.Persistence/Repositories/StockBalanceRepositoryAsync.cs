@@ -58,8 +58,7 @@ namespace Pos.InventoryService.Infrastructure.Persistence.Repositories
                 .Distinct()
                 .ToList();
 
-            var balances = await _context.StockBalances
-                .AsNoTracking()
+            var balances = await _context.StockBalances              
                 .Where(x =>
                     x.TenantId == tenantId &&
                     x.BranchId == branchId &&

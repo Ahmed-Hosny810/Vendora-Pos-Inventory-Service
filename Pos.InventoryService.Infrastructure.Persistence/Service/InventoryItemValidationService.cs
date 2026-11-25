@@ -129,10 +129,16 @@ namespace Pos.InventoryService.Infrastructure.Persistence.Service
                 .ToDictionaryAsync(x => x.Id, cancellationToken);
 
             // 3. Load every variant belonging to those products.
-            var variantsByProductId = await _context.Set<InventoryVariantReadModel>()
-                .Where(x => x.TenantId == tenantId && productIds.Contains(x.ProductId))
+            // SQL filters and retrieves only the relevant variants.
+            var variants = await _context.Set<InventoryVariantReadModel>()
+                .Where(x => x.TenantId == tenantId &&
+                            productIds.Contains(x.ProductId))
+                .ToListAsync(cancellationToken);
+
+            // group the retrieved variants by product.
+            var variantsByProductId = variants
                 .GroupBy(x => x.ProductId)
-                .ToDictionaryAsync(g => g.Key, g => g.ToList(), cancellationToken);
+                .ToDictionary(g => g.Key, g => g.ToList());
 
             // 4. Load every distinct unit referenced by those products.
             var unitIds = products.Values.Select(p => p.UnitId).Distinct().ToList();

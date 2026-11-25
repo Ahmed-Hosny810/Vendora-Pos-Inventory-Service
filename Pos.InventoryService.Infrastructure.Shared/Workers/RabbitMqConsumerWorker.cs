@@ -1,4 +1,4 @@
-﻿using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -199,11 +199,12 @@ namespace Pos.InventoryService.Infrastructure.Shared.Workers
 
                 try 
                 {
-                    await channel.BasicNackAsync(ea.DeliveryTag, false, requeue: true, CancellationToken.None); 
+                    // RabbitMQ 4.3+: reject counts a failed delivery; nack/requeue does not.
+                    await channel.BasicRejectAsync(ea.DeliveryTag, requeue: true, CancellationToken.None);
                 }
-                catch (Exception nackEx) 
+                catch (Exception rejectEx)
                 {
-                    _logger.LogWarning(nackEx, "Nack failed; broker will redeliver.");
+                    _logger.LogWarning(rejectEx, "Reject failed; broker will redeliver.");
                 }
             }
         }

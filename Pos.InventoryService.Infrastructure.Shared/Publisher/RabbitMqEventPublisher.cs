@@ -123,22 +123,7 @@ namespace Pos.InventoryService.Infrastructure.Shared.Publisher
                     autoDelete: false,
                     cancellationToken: cancellationToken);
 
-                // Temporary learning queue. Move queue ownership to the
-                // receiving service or deployment setup later.
-                await _channel.QueueDeclareAsync(
-                    queue: "inventory.low-stock.test",
-                    durable: true,
-                    exclusive: false,
-                    autoDelete: false,
-                    arguments: null,
-                    cancellationToken: cancellationToken);
-
-                await _channel.QueueBindAsync(
-                    queue: "inventory.low-stock.test",
-                    exchange: _rabbitMqOptions.ExchangeName,
-                    routingKey: "inventory.low-stock.detected.v1",
-                    arguments: null,
-                    cancellationToken: cancellationToken);
+                // Receiving services or deployment setup own queues and bindings.
             }
             catch
             {

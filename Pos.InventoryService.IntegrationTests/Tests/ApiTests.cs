@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;
 using System.Reflection;
@@ -100,9 +101,32 @@ public class ApiTests : InventoryTest
         using var scope = app.Services.CreateScope();
         var authorization = scope.ServiceProvider.GetRequiredService<IAuthorizationService>();
         var identity = new ClaimsIdentity([new(ClaimTypes.Role, role), new("tenant_id", Fixture.TenantId.ToString())], "Test");
+        identity.AddClaims(TestSubscriptionClaims.Create());
         (await authorization.AuthorizeAsync(new ClaimsPrincipal(identity), null, policy)).Succeeded.Should().Be(allowed);
         identity.RemoveClaim(identity.FindFirst("tenant_id")!);
         (await authorization.AuthorizeAsync(new ClaimsPrincipal(identity), null, policy)).Succeeded.Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData("valid", HttpStatusCode.OK)]
+    [InlineData("missing", HttpStatusCode.Forbidden)]
+    [InlineData("missing-access", HttpStatusCode.Forbidden)]
+    [InlineData("missing-decision-deadline", HttpStatusCode.Forbidden)]
+    [InlineData("missing-subscription-end", HttpStatusCode.Forbidden)]
+    [InlineData("denied", HttpStatusCode.Forbidden)]
+    [InlineData("expired-decision", HttpStatusCode.Forbidden)]
+    [InlineData("expired-subscription", HttpStatusCode.Forbidden)]
+    public async Task SubscriptionClaims_HTTP_RequireAllowedAccessAndBothValidDeadlines(
+        string subscriptionState, HttpStatusCode expectedStatus)
+    {
+        await using var app = await Start();
+        using var client = app.GetTestClient();
+        client.DefaultRequestHeaders.Add("X-Test-Role", InventoryRoles.TenantOwner);
+        client.DefaultRequestHeaders.Add("X-Test-Tenant", Fixture.TenantId.ToString());
+        client.DefaultRequestHeaders.Add("X-Test-Subscription", subscriptionState);
+
+        using var response = await client.GetAsync($"/api/v1/StockMovements?Parameter.Filter.BranchId={Fixture.BranchId}");
+        response.StatusCode.Should().Be(expectedStatus);
     }
 
     [Fact]
@@ -147,6 +171,26 @@ public sealed class TestAuthenticationHandler(IOptionsMonitor<AuthenticationSche
         if (!Request.Headers.TryGetValue("X-Test-Role", out var role)) return Task.FromResult(AuthenticateResult.NoResult());
         var identity = new ClaimsIdentity([new(ClaimTypes.Role, role.ToString()),
             new("tenant_id", Request.Headers["X-Test-Tenant"].ToString()), new("sub", "22222222-2222-2222-2222-222222222222")], Scheme.Name);
+        identity.AddClaims(TestSubscriptionClaims.Create(Request.Headers["X-Test-Subscription"].ToString()));
         return Task.FromResult(AuthenticateResult.Success(new AuthenticationTicket(new ClaimsPrincipal(identity), Scheme.Name)));
+    }
+}
+
+// Test users have valid subscription access unless a case explicitly removes or expires it.
+internal static class TestSubscriptionClaims
+{
+    public static IEnumerable<Claim> Create(string state = "valid")
+    {
+        if (state == "missing") yield break;
+
+        var now = DateTimeOffset.UtcNow;
+        if (state != "missing-access")
+            yield return new Claim("business_access", state == "denied" ? "false" : "true");
+        if (state != "missing-decision-deadline")
+            yield return new Claim("subscription_access_valid_until",
+                (state == "expired-decision" ? now.AddMinutes(-1) : now.AddHours(1)).ToString("O", CultureInfo.InvariantCulture));
+        if (state != "missing-subscription-end")
+            yield return new Claim("subscription_ends_at",
+                (state == "expired-subscription" ? now.AddMinutes(-1) : now.AddHours(1)).ToString("O", CultureInfo.InvariantCulture));
     }
 }

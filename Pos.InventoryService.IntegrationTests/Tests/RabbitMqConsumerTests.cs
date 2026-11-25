@@ -73,6 +73,38 @@ public class RabbitMqConsumerTests
         (await fixture.ReadAsync(db => db.StockMovements.CountAsync())).Should().Be(1);
     }
 
+    [RabbitMqFact]
+    public async Task PersistentFailure_ExceedsDeliveryLimit_AndMovesToDeadLetterQueue()
+    {
+        var attempts = new DeliveryAttempts();
+        using var fixture = new TestFixture(services =>
+            services.AddScoped<IInboxEventDispatcher>(_ => new AlwaysFailDispatcher(attempts)));
+        await using var broker = await ConsumerHarness.StartAsync(fixture);
+        var message = InboxTests.Event(fixture);
+        var payload = JsonSerializer.Serialize(message);
+        await broker.PublishAsync(message.EventId, payload);
+
+        BasicGetResult? dead = null;
+        await ConsumerHarness.UntilAsync(async () =>
+            (dead = await broker.Channel.BasicGetAsync(broker.Options.DeadLetterQueue, true)) != null);
+        dead!.BasicProperties.MessageId.Should().Be(message.EventId.ToString());
+        Encoding.UTF8.GetString(dead.Body.Span).Should().Be(payload);
+        attempts.Count.Should().BeInRange(2, broker.Options.MaxDeliveryAttempts + 1);
+        await broker.StopAsync();
+        (await broker.Channel.BasicGetAsync(broker.Options.QueueName, true)).Should().BeNull();
+        (await fixture.ReadAsync(db => db.StockMovements.CountAsync())).Should().Be(0);
+        (await fixture.ReadAsync(db => db.InboxMessages.CountAsync())).Should().Be(0);
+    }
+
+    private sealed class AlwaysFailDispatcher(DeliveryAttempts attempts) : IInboxEventDispatcher
+    {
+        public Task<Result> DispatchAsync(Guid eventId, string eventType, string payload, CancellationToken ct)
+        {
+            Interlocked.Increment(ref attempts.Count);
+            throw new IOException("Simulated persistent processing failure");
+        }
+    }
+
     private sealed class DeliveryAttempts { public int Count; }
     private sealed class FailFirstDispatcher(InboxEventDispatcher inner, DeliveryAttempts attempts) : IInboxEventDispatcher
     {
