@@ -4,6 +4,7 @@ using Pos.InventoryService.Application.Events;
 using Pos.InventoryService.Domain.Constants;
 using Pos.InventoryService.Domain.Models;
 using Pos.InventoryService.Infrastructure.Persistence.Contexts;
+using Pos.InventoryService.Infrastructure.Persistence.ReadModels;
 
 namespace Pos.InventoryService.Infrastructure.Persistence.Service;
 
@@ -74,6 +75,7 @@ public class LowStockAlertEvaluator
         var alertLookup = existingAlerts.ToDictionary(x => (x.TenantId, x.BranchId, x.ProductId, x.ProductVariantId));
 
         var now = DateTime.UtcNow;
+        var newAlerts = new List<LowStockAlert>();
 
         foreach (var balance in balances)
         {
@@ -123,21 +125,54 @@ public class LowStockAlertEvaluator
 
             _context.LowStockAlerts.Add(alert);
             alertLookup.Add(key, alert);
+            newAlerts.Add(alert);
+        }
 
+        if (newAlerts.Count > 0)
+            await StageDetectedEventsAsync(newAlerts, cancellationToken);
+    }
+
+    private async Task StageDetectedEventsAsync(List<LowStockAlert> alerts, CancellationToken cancellationToken)
+    {
+        // Load names in batches only when a balance crosses into low stock.
+        var tenants = alerts.Select(a => a.TenantId).Distinct().ToArray();
+        var branches = alerts.Select(a => a.BranchId).Distinct().ToArray();
+        var products = alerts.Select(a => a.ProductId).Distinct().ToArray();
+        var variants = alerts.Where(a => a.ProductVariantId.HasValue)
+            .Select(a => a.ProductVariantId!.Value).Distinct().ToArray();
+
+        var branchNames = await _context.Set<InventoryBranchReadModel>()
+            .Where(b => tenants.Contains(b.TenantId) && branches.Contains(b.Id))
+            .Select(b => new { b.TenantId, b.Id, b.NameEn })
+            .ToDictionaryAsync(b => (b.TenantId, b.Id), b => b.NameEn, cancellationToken);
+        var productNames = await _context.Set<InventoryProductReadModel>()
+            .Where(p => tenants.Contains(p.TenantId) && products.Contains(p.Id))
+            .Select(p => new { p.TenantId, p.Id, p.NameEn })
+            .ToDictionaryAsync(p => (p.TenantId, p.Id), p => p.NameEn, cancellationToken);
+        Dictionary<(Guid, Guid, Guid), string> variantNames = variants.Length == 0 ? [] :
+            await _context.Set<InventoryVariantReadModel>()
+                .Where(v => tenants.Contains(v.TenantId) && products.Contains(v.ProductId) && variants.Contains(v.Id))
+                .Select(v => new { v.TenantId, v.ProductId, v.Id, v.Name })
+                .ToDictionaryAsync(v => (v.TenantId, v.ProductId, v.Id), v => v.Name, cancellationToken);
+
+        foreach (var alert in alerts)
+        {
             var eventId = Guid.NewGuid();
-
             var lowStockEvent = new LowStockDetected(
-                eventId, balance.TenantId, alert.Id, balance.BranchId,
-                balance.ProductId, balance.ProductVariantId,
-                balance.QuantityOnHand, balance.LowStockThreshold, now);
+                eventId, alert.TenantId, alert.Id, alert.BranchId,
+                alert.ProductId, alert.ProductVariantId, alert.QuantityOnHand, alert.Threshold, alert.DetectedAt,
+                productNames.GetValueOrDefault((alert.TenantId, alert.ProductId)),
+                alert.ProductVariantId is Guid variantId
+                    ? variantNames.GetValueOrDefault((alert.TenantId, alert.ProductId, variantId)) : null,
+                branchNames.GetValueOrDefault((alert.TenantId, alert.BranchId)));
 
             _context.OutboxMessages.Add(new OutboxMessage
             {
                 Id = eventId,
-                TenantId = balance.TenantId,
+                TenantId = alert.TenantId,
                 EventType = nameof(LowStockDetected),
                 Payload = JsonSerializer.Serialize(lowStockEvent),
-                OccurredAt = now
+                OccurredAt = alert.DetectedAt
             });
         }
     }

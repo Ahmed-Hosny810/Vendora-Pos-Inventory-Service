@@ -1,5 +1,6 @@
 ﻿using Microsoft.Extensions.Options;
 using Pos.InventoryService.Application.Interfaces.Publisher;
+using Pos.InventoryService.Application.Events;
 using Pos.InventoryService.Infrastructure.Shared.Options;
 using RabbitMQ.Client;
 using System.Text;
@@ -41,7 +42,8 @@ namespace Pos.InventoryService.Infrastructure.Shared.Publisher
 
             var routingKey = eventType switch
             {
-                "LowStockDetected" => "inventory.low-stock.detected.v1",
+                nameof(LowStockDetected) => "inventory.low-stock.detected.v1",
+                nameof(StockTransferRequested) => "inventory.stock-transfer-requested.v1",
                 _ => throw new NotSupportedException(
                     $"Event type '{eventType}' is not supported.")
             };

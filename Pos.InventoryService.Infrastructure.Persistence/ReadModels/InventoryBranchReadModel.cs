@@ -3,6 +3,7 @@ namespace Pos.InventoryService.Infrastructure.Persistence.ReadModels
 {
     public class InventoryBranchReadModel
     {
+        public string NameEn { get; set; } = string.Empty;
         public Guid Id { get; set; }
         public Guid TenantId { get; set; }
         public string Status { get; set; } = string.Empty;
@@ -10,6 +11,7 @@ namespace Pos.InventoryService.Infrastructure.Persistence.ReadModels
 
     public class InventoryProductReadModel
     {
+        public string NameEn { get; set; } = string.Empty;
         public Guid Id { get; set; }
         public Guid TenantId { get; set; }
         public Guid UnitId { get; set; }
@@ -19,6 +21,7 @@ namespace Pos.InventoryService.Infrastructure.Persistence.ReadModels
 
     public class InventoryVariantReadModel
     {
+        public string Name { get; set; } = string.Empty;
         public Guid Id { get; set; }
         public Guid TenantId { get; set; }
         public Guid ProductId { get; set; }

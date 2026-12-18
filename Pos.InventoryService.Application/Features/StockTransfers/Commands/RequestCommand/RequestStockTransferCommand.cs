@@ -1,6 +1,7 @@
 using MediatR;
 using Pos.InventoryService.Application.Exceptions;
-using Pos.InventoryService.Application.Features.StockTransfers.DTOs;
+using Pos.InventoryService.Application.Events;
+using System.Text.Json;
 using Pos.InventoryService.Application.Interfaces;
 using Pos.InventoryService.Application.Interfaces.Repositories;
 using Pos.InventoryService.Application.Interfaces.Services;
@@ -19,17 +20,20 @@ namespace Pos.InventoryService.Application.Features.StockTransfers.Commands.Requ
     public class RequestStockTransferCommandHandler : IRequestHandler<RequestStockTransferCommand, Result<Guid>>
     {
         private readonly IStockTransferRepositoryAsync _repository;
+        private readonly IOutboxRepositoryAsync _outbox;
         private readonly ICurrentUserService _currentUser;
         private readonly IUnitOfWork _unitOfWork;
         private readonly IInventoryItemValidationService _itemValidationService;
 
         public RequestStockTransferCommandHandler(
             IStockTransferRepositoryAsync repository,
+            IOutboxRepositoryAsync outbox,
             ICurrentUserService currentUser,
             IInventoryItemValidationService itemValidationService,
             IUnitOfWork unitOfWork)
         {
             _repository = repository;
+            _outbox = outbox;
             _currentUser = currentUser;
             _unitOfWork = unitOfWork;
             _itemValidationService = itemValidationService;
@@ -85,11 +89,26 @@ namespace Pos.InventoryService.Application.Features.StockTransfers.Commands.Requ
                     cancellationToken);
             }
 
+            var names = await _repository.GetBranchNamesAsync(tenantId.Value,
+                transfer.FromBranchId, transfer.ToBranchId, cancellationToken);
+            var now = DateTime.UtcNow;
             transfer.Status = StockTransferStatus.Requested;
             transfer.RequestedByUserId = userId;
+            transfer.UpdatedAt = now;
 
+            // Commit the request and its event together, including the names at submission time.
+            var requested = new StockTransferRequested(Guid.NewGuid(), tenantId.Value, transfer.Id,
+                transfer.TransferNumber, transfer.FromBranchId, transfer.ToBranchId, userId,
+                transfer.Items.Count, now, names.From, names.To);
+            await _outbox.AddAsync(new OutboxMessage
+            {
+                Id = requested.EventId,
+                TenantId = requested.TenantId,
+                EventType = nameof(StockTransferRequested),
+                Payload = JsonSerializer.Serialize(requested),
+                OccurredAt = now
+            }, cancellationToken);
 
-            transfer.UpdatedAt = DateTime.UtcNow;
             try
             {
                 await _unitOfWork.SaveChangesAsync(cancellationToken);

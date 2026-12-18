@@ -6,107 +6,109 @@ using Pos.InventoryService.Application.Interfaces.Repositories;
 using Pos.InventoryService.Infrastructure.Shared.Options;
 using Pos.InventoryService.Infrastructure.Shared.Services;
 
-namespace Pos.InventoryService.Infrastructure.Shared.Workers;
-
-public class OutboxPublisherWorker : BackgroundService
+namespace Pos.InventoryService.Infrastructure.Shared.Workers
 {
-    private readonly IServiceScopeFactory _scopeFactory;
-    private readonly ILogger<OutboxPublisherWorker> _logger;
-    private readonly OutboxPublisherOptions _options;
-
-    public OutboxPublisherWorker(
-        IServiceScopeFactory scopeFactory,
-        ILogger<OutboxPublisherWorker> logger,
-        IOptions<OutboxPublisherOptions> options)
+    public class OutboxPublisherWorker : BackgroundService
     {
-        _scopeFactory = scopeFactory;
-        _logger = logger;
-        _options = options.Value;
-    }
+        private readonly IServiceScopeFactory _scopeFactory;
+        private readonly ILogger<OutboxPublisherWorker> _logger;
+        private readonly OutboxPublisherOptions _options;
 
-    protected override async Task ExecuteAsync(
-        CancellationToken stoppingToken)
-    {
-        var interval =
-            TimeSpan.FromSeconds(_options.PollingIntervalSeconds);
-
-        while (!stoppingToken.IsCancellationRequested)
+        public OutboxPublisherWorker(
+            IServiceScopeFactory scopeFactory,
+            ILogger<OutboxPublisherWorker> logger,
+            IOptions<OutboxPublisherOptions> options)
         {
-            try
+            _scopeFactory = scopeFactory;
+            _logger = logger;
+            _options = options.Value;
+        }
+        protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+        {
+            if (!_options.Enabled)
             {
-                await DispatchPendingMessagesAsync(stoppingToken);
-            }
-            catch (OperationCanceledException)
-                when (stoppingToken.IsCancellationRequested)
-            {
-                break;
-            }
-            catch (Exception exception)
-            {
-                // A database or other cycle-level failure must not end the worker.
-                _logger.LogError(
-                    exception,
-                    "Failed to process the outbox batch.");
+                _logger.LogInformation("Inventory outbox publishing is disabled.");
+                return;
             }
 
-            try
+            var interval = TimeSpan.FromSeconds(_options.PollingIntervalSeconds);
+
+            while (!stoppingToken.IsCancellationRequested)
             {
-                await Task.Delay(interval, stoppingToken);
-            }
-            catch (OperationCanceledException)
+                try
+                {
+                    await DispatchPendingMessagesAsync(stoppingToken);
+                }
+                catch (OperationCanceledException)
                 when (stoppingToken.IsCancellationRequested)
-            {
-                break;
+                {
+                    break;
+                }
+                catch (Exception exception)
+                {
+                    // A database or other cycle-level failure must not end the worker.
+                    _logger.LogError(
+                        "Failed to process the outbox batch: {ErrorType}.", exception.GetType().Name);
+                }
+
+                try
+                {
+                    await Task.Delay(interval, stoppingToken);
+                }
+                catch (OperationCanceledException)
+                    when (stoppingToken.IsCancellationRequested)
+                {
+                    break;
+                }
             }
         }
-    }
 
-    private async Task DispatchPendingMessagesAsync(
-        CancellationToken cancellationToken)
-    {
-        IReadOnlyList<Guid> pendingIds;
-
-        // 1. Load pending IDs
-        await using (var queryScope = _scopeFactory.CreateAsyncScope())
+        private async Task DispatchPendingMessagesAsync(
+            CancellationToken cancellationToken)
         {
-            var repository = queryScope.ServiceProvider
-                .GetRequiredService<IOutboxRepositoryAsync>();
+            IReadOnlyList<Guid> pendingIds;
 
-            pendingIds = await repository.GetPendingIdsAsync(
-                _options.BatchSize,
-                cancellationToken);
-        }
-
-        // 2. Process each message using a fresh scope.
-        foreach (var pendingId in pendingIds)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-
-            try
+            // 1. Load pending IDs
+            await using (var queryScope = _scopeFactory.CreateAsyncScope())
             {
-                await using var dispatchingScope =
-                    _scopeFactory.CreateAsyncScope();
+                var repository = queryScope.ServiceProvider
+                    .GetRequiredService<IOutboxRepositoryAsync>();
 
-                var dispatcher = dispatchingScope.ServiceProvider
-                    .GetRequiredService<OutboxDispatcher>();
-
-                await dispatcher.DispatchAsync(
-                    pendingId,
+                pendingIds = await repository.GetPendingIdsAsync(
+                    DateTime.UtcNow, _options.BatchSize, _options.MaxAttempts,
                     cancellationToken);
             }
-            catch (OperationCanceledException)
-                when (cancellationToken.IsCancellationRequested)
+
+            // 2. Process each message using a fresh scope.
+            foreach (var pendingId in pendingIds)
             {
-                // Application shutdown: stop processing.
-                throw;
-            }
-            catch (Exception exception)
-            {
-                // This message remains pending; continue with the others.
-                _logger.LogError(
-                    exception,
-                    "Failed to dispatch outbox message {MessageId}.",
-                    pendingId);
+                cancellationToken.ThrowIfCancellationRequested();
+
+                try
+                {
+                    await using var dispatchingScope =
+                        _scopeFactory.CreateAsyncScope();
+
+                    var dispatcher = dispatchingScope.ServiceProvider
+                        .GetRequiredService<OutboxDispatcher>();
+
+                    await dispatcher.DispatchAsync(
+                        pendingId,
+                        cancellationToken);
+                }
+                catch (OperationCanceledException)
+                    when (cancellationToken.IsCancellationRequested)
+                {
+                    // Application shutdown: stop processing.
+                    throw;
+                }
+                catch (Exception exception)
+                {
+                    // This message remains pending; continue with the others.
+                    _logger.LogError(
+                        "Failed to dispatch outbox message {MessageId}: {ErrorType}.",
+                        pendingId, exception.GetType().Name);
+                }
             }
         }
     }

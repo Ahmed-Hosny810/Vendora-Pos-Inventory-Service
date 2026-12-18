@@ -9,5 +9,8 @@ public record LowStockDetected(
     Guid? ProductVariantId,
     decimal QuantityOnHand,
     decimal Threshold,
-    DateTime DetectedAt);
+    DateTime DetectedAt,
+    string? ProductName = null,
+    string? VariantName = null,
+    string? BranchName = null);
 

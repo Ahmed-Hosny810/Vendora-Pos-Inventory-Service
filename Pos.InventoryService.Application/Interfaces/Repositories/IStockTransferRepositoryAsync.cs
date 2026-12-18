@@ -21,6 +21,9 @@ namespace Pos.InventoryService.Application.Interfaces.Repositories
             int pageSize,
             CancellationToken cancellationToken);
 
+        Task<(string? From, string? To)> GetBranchNamesAsync(
+            Guid tenantId, Guid fromBranchId, Guid toBranchId, CancellationToken cancellationToken);
+
         void RemoveItems(
             IEnumerable<StockTransferItem> items);
     }

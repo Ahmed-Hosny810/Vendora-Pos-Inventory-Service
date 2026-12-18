@@ -25,11 +25,22 @@ namespace Pos.InventoryService.Infrastructure.Shared
 
             services.AddSingleton<IEventPublisher, RabbitMqEventPublisher>();
 
-            services.Configure<RabbitMqOptions>(
-                configuration.GetSection(nameof(RabbitMqOptions)));
+            services.AddOptions<OutboxPublisherOptions>()
+                .Bind(configuration.GetSection(nameof(OutboxPublisherOptions)))
+                .Validate(x => x.PollingIntervalSeconds > 0 && x.BatchSize > 0 &&
+                    x.PublishTimeoutSeconds > 0 && x.MaxAttempts > 0 &&
+                    x.InitialRetryDelaySeconds > 0 && x.MaxRetryDelaySeconds >= x.InitialRetryDelaySeconds,
+                    "Outbox intervals, batch size and retry limits must be positive and consistent.")
+                .ValidateOnStart();
 
-            services.Configure<OutboxPublisherOptions>(
-                configuration.GetSection(nameof(OutboxPublisherOptions)));
+            services.AddOptions<RabbitMqOptions>()
+                .Bind(configuration.GetSection(nameof(RabbitMqOptions)))
+                .Validate(x => !configuration.GetValue<bool>("OutboxPublisherOptions:Enabled") ||
+                    (!string.IsNullOrWhiteSpace(x.HostName) && x.Port is > 0 and <= 65535 &&
+                     !string.IsNullOrWhiteSpace(x.UserName) && !string.IsNullOrWhiteSpace(x.Password) &&
+                     !string.IsNullOrWhiteSpace(x.VirtualHost) && !string.IsNullOrWhiteSpace(x.ExchangeName)),
+                    "Configure RabbitMqOptions before enabling the outbox publisher.")
+                .ValidateOnStart();
 
             services.AddScoped<OutboxDispatcher>();
 

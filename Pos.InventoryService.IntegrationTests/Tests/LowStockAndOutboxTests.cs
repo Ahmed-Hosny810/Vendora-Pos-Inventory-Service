@@ -89,34 +89,51 @@ public class LowStockAndOutboxTests : InventoryTest
         await Fixture.SeedBalanceAsync(10); await Threshold(10);
         var message = await Fixture.ReadAsync(db => db.OutboxMessages.SingleAsync());
         Fixture.Publisher.Fail = true;
-        Func<Task> dispatch = async () => {
+        async Task Dispatch()
+        {
             await using var scope = Fixture.Services.CreateAsyncScope();
             await scope.ServiceProvider.GetRequiredService<OutboxDispatcher>().DispatchAsync(message.Id, default);
-        };
-        await dispatch.Should().ThrowAsync<IOException>();
-        (await Fixture.ReadAsync(db => db.OutboxMessages.SingleAsync())).PublishedAt.Should().BeNull();
+        }
+        await Dispatch();
+        var failed = await Fixture.ReadAsync(db => db.OutboxMessages.SingleAsync());
+        failed.PublishedAt.Should().BeNull();
+        failed.AttemptCount.Should().Be(1);
+        failed.LastError.Should().Be(nameof(IOException));
+        failed.NextAttemptAt.Should().NotBeNull();
+
         Fixture.Publisher.Fail = false;
-        await dispatch(); await dispatch();
+        await Dispatch();
+        Fixture.Publisher.Messages.Should().BeEmpty();
+        await Fixture.WriteAsync(async db =>
+            (await db.OutboxMessages.SingleAsync()).NextAttemptAt = DateTime.UtcNow.AddSeconds(-1));
+        await Dispatch();
+        await Dispatch();
         Fixture.Publisher.Messages.Should().ContainSingle();
         Fixture.Publisher.Messages.Single().Should().Be((message.Id, message.EventType, message.Payload));
-        (await Fixture.ReadAsync(db => db.OutboxMessages.SingleAsync())).PublishedAt.Should().NotBeNull();
+        var published = await Fixture.ReadAsync(db => db.OutboxMessages.SingleAsync());
+        published.PublishedAt.Should().NotBeNull();
+        published.AttemptCount.Should().Be(2);
+        published.NextAttemptAt.Should().BeNull();
+        published.LastError.Should().BeNull();
     }
 
     [Fact]
-    public async Task OutboxQuery_ExcludesPublished_AndReturnsOldestBatch()
+    public async Task OutboxQuery_ExcludesPublishedDeferredAndExhausted_AndReturnsOldestDueBatch()
     {
         var oldest = Guid.NewGuid(); var newer = Guid.NewGuid(); var now = DateTime.UtcNow;
         await Fixture.WriteAsync(db => {
             db.OutboxMessages.AddRange(
-                new OutboxMessage { Id = oldest, TenantId = Fixture.TenantId, EventType = "Test", Payload = "{}", OccurredAt = now.AddMinutes(-2) },
+                new OutboxMessage { Id = Guid.NewGuid(), TenantId = Fixture.TenantId, EventType = "Test", Payload = "{}", OccurredAt = now.AddMinutes(-4), NextAttemptAt = now.AddMinutes(1) },
+                new OutboxMessage { Id = Guid.NewGuid(), TenantId = Fixture.TenantId, EventType = "Test", Payload = "{}", OccurredAt = now.AddMinutes(-3), AttemptCount = 10 },
+                new OutboxMessage { Id = oldest, TenantId = Fixture.TenantId, EventType = "Test", Payload = "{}", OccurredAt = now.AddMinutes(-2), NextAttemptAt = now },
                 new OutboxMessage { Id = newer, TenantId = Fixture.TenantId, EventType = "Test", Payload = "{}", OccurredAt = now },
                 new OutboxMessage { Id = Guid.NewGuid(), TenantId = Fixture.TenantId, EventType = "Test", Payload = "{}", OccurredAt = now.AddMinutes(-3), PublishedAt = now });
             return Task.CompletedTask;
         });
         using var scope = Fixture.Services.CreateScope();
         var repository = scope.ServiceProvider.GetRequiredService<IOutboxRepositoryAsync>();
-        (await repository.GetPendingIdsAsync(1, default)).Should().Equal(oldest);
-        (await repository.GetPendingIdsAsync(10, default)).Should().Equal(oldest, newer);
+        (await repository.GetPendingIdsAsync(now, 1, 10, default)).Should().Equal(oldest);
+        (await repository.GetPendingIdsAsync(now, 10, 10, default)).Should().Equal(oldest, newer);
         await scope.ServiceProvider.GetRequiredService<OutboxDispatcher>().DispatchAsync(Guid.NewGuid(), default);
         Fixture.Publisher.Messages.Should().BeEmpty();
     }

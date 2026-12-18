@@ -6,6 +6,7 @@ using Pos.InventoryService.Domain.Constants;
 using Pos.InventoryService.Domain.Models;
 using Pos.InventoryService.Infrastructure.Persistence.Contexts;
 using Pos.InventoryService.Infrastructure.Persistence.QueryExtensions;
+using Pos.InventoryService.Infrastructure.Persistence.ReadModels;
 
 namespace Pos.InventoryService.Infrastructure.Persistence.Repositories
 {
@@ -58,6 +59,16 @@ namespace Pos.InventoryService.Infrastructure.Persistence.Repositories
 
             return new PagedResponse<IEnumerable<StockTransfer>>(
                 transfers, pageNumber, pageSize, totalCount);
+        }
+
+        public async Task<(string? From, string? To)> GetBranchNamesAsync(
+            Guid tenantId, Guid fromBranchId, Guid toBranchId, CancellationToken cancellationToken)
+        {
+            var names = await _context.Set<InventoryBranchReadModel>()
+                .Where(b => b.TenantId == tenantId && (b.Id == fromBranchId || b.Id == toBranchId))
+                .Select(b => new { b.Id, b.NameEn })
+                .ToDictionaryAsync(b => b.Id, b => b.NameEn, cancellationToken);
+            return (names.GetValueOrDefault(fromBranchId), names.GetValueOrDefault(toBranchId));
         }
 
         public void RemoveItems(IEnumerable<StockTransferItem> items)
