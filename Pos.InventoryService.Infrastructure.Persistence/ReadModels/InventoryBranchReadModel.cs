@@ -12,6 +12,8 @@ namespace Pos.InventoryService.Infrastructure.Persistence.ReadModels
     public class InventoryProductReadModel
     {
         public string NameEn { get; set; } = string.Empty;
+        public string? NameAr { get; set; }
+        public string? Sku { get; set; }
         public Guid Id { get; set; }
         public Guid TenantId { get; set; }
         public Guid UnitId { get; set; }
@@ -22,6 +24,7 @@ namespace Pos.InventoryService.Infrastructure.Persistence.ReadModels
     public class InventoryVariantReadModel
     {
         public string Name { get; set; } = string.Empty;
+        public string? Sku { get; set; }
         public Guid Id { get; set; }
         public Guid TenantId { get; set; }
         public Guid ProductId { get; set; }
@@ -32,6 +35,7 @@ namespace Pos.InventoryService.Infrastructure.Persistence.ReadModels
     {
         public Guid Id { get; set; }
         public Guid? TenantId { get; set; }
+        public string Symbol { get; set; } = string.Empty;
         public bool IsDecimalAllowed { get; set; }
     }
 }

@@ -1,4 +1,5 @@
-﻿using Pos.InventoryService.Application.Features.StockMovements.Queries.GetMovementsHistoryQuery;
+﻿using Pos.InventoryService.Application.Features.StockMovements.DTOS;
+using Pos.InventoryService.Application.Features.StockMovements.Queries.GetMovementsHistoryQuery;
 using Pos.InventoryService.Application.Wrappers;
 using Pos.InventoryService.Domain.Models;
 
@@ -10,7 +11,9 @@ namespace Pos.InventoryService.Application.Interfaces.Repositories
             Guid tenantId, Guid returnId, CancellationToken cancellationToken);
 
         Task<StockMovement> GetOpeningMovementByRequestIdAsync(Guid tenantId,Guid requestId , CancellationToken cancellationToken);
-        Task<PagedResponse<IEnumerable<StockMovement>>> GetMovementsHistoryPagedAsync(
+        Task<StockMovement?> GetAdjustmentMovementByRequestIdAsync(Guid tenantId, Guid requestId, CancellationToken cancellationToken);
+
+        Task<PagedResponse<IEnumerable<StockMovementDto>>> GetMovementsHistoryPagedAsync(
             Guid tenantId,
             StockMovementFilter? filter,
             StockMovementOrderKey orderKey,

@@ -1,4 +1,5 @@
 ﻿using Microsoft.EntityFrameworkCore;
+using Pos.InventoryService.Application.Features.StockMovements.DTOS;
 using Pos.InventoryService.Application.Features.StockMovements.Queries.GetMovementsHistoryQuery;
 using Pos.InventoryService.Application.Interfaces.Repositories;
 using Pos.InventoryService.Application.Wrappers;
@@ -18,7 +19,7 @@ namespace Pos.InventoryService.Infrastructure.Persistence.Repositories
             _context = context;
         }
 
-        public async Task<PagedResponse<IEnumerable<StockMovement>>> GetMovementsHistoryPagedAsync(Guid tenantId, StockMovementFilter? filter, StockMovementOrderKey orderKey, bool orderDescending, int pageNumber, int pageSize, CancellationToken cancellationToken)
+        public async Task<PagedResponse<IEnumerable<StockMovementDto>>> GetMovementsHistoryPagedAsync(Guid tenantId, StockMovementFilter? filter, StockMovementOrderKey orderKey, bool orderDescending, int pageNumber, int pageSize, CancellationToken cancellationToken)
         {
             pageNumber = pageNumber <= 0 ? 1 : pageNumber;
             pageSize = pageSize <= 0 ? 10 : pageSize;
@@ -33,9 +34,44 @@ namespace Pos.InventoryService.Infrastructure.Persistence.Repositories
                 .ApplyOrdering(orderKey, orderDescending)
                 .Skip((pageNumber - 1) * pageSize)
                 .Take(pageSize)
+                .Select(x => new StockMovementDto
+                {
+                    Id = x.Id,
+                    BranchId = x.BranchId,
+                    ProductId = x.ProductId,
+                    ProductVariantId = x.ProductVariantId,
+                    MovementType = x.MovementType,
+                    QuantityDelta = x.QuantityDelta,
+                    BeforeQty = x.BeforeQty,
+                    AfterQty = x.AfterQty,
+                    ReferenceType = x.ReferenceType,
+                    ReferenceId = x.ReferenceId,
+                    Reason = _context.StockAdjustments
+                        .Where(a => a.TenantId == x.TenantId && a.Id == x.ReferenceId)
+                        .Select(a => a.Reason)
+                        .FirstOrDefault(),
+                    Note = _context.StockAdjustments
+                        .Where(a => a.TenantId == x.TenantId && a.Id == x.ReferenceId)
+                        .Select(a => a.Note)
+                        .FirstOrDefault(),
+                    LowStockThreshold = x.LowStockThreshold,
+                    CreatedByUserId = x.CreatedByUserId,
+                    CreatedAt = x.CreatedAt
+                })
                 .ToListAsync(cancellationToken);
 
-            return new PagedResponse<IEnumerable<StockMovement>>(movements,pageNumber,pageSize,totalCount);
+            return new PagedResponse<IEnumerable<StockMovementDto>>(movements,pageNumber,pageSize,totalCount);
+        }
+
+        public Task<StockMovement?> GetAdjustmentMovementByRequestIdAsync(Guid tenantId, Guid requestId, CancellationToken cancellationToken)
+        {
+            return _context.StockMovements
+                .AsNoTracking()
+                .FirstOrDefaultAsync(
+                    x => x.TenantId == tenantId &&
+                         x.IdempotencyKey == requestId &&
+                         x.ReferenceType == StockReferenceType.StockAdjustment,
+                    cancellationToken);
         }
 
         public Task<bool> TransferReceiptExistsAsync(

@@ -8,6 +8,7 @@ using Pos.InventoryService.Application.Features.StockBalances.Commands.AddOpenin
 using Pos.InventoryService.Application.Features.StockBalances.Queries.GetProductStock;
 using Pos.InventoryService.Application.Features.StockBalances.Queries.GetStockBatchQuey;
 using Pos.InventoryService.Application.Features.StockBalances.Queries.GetBalancesQuery;
+using Pos.InventoryService.Application.Features.StockBalances.Queries.GetSummaryQuery;
 using Pos.InventoryService.Application.Features.StockBalances.DTOs;
 using Pos.InventoryService.Application.Features.StockBalances.Commands.UpdateThreshold;
 
@@ -34,6 +35,16 @@ namespace Pos.InventoryService.WebApi.Controllers.V1
         {
             var result = await _mediator.Send(query, cancellationToken);
             return Ok(result);
+        }
+
+        [HttpGet("summary")]
+        [Authorize(Policy = InventoryPolicies.View)]
+        public async Task<IActionResult> GetSummary(
+            [FromQuery] GetStockSummaryQuery query,
+            CancellationToken cancellationToken)
+        {
+            var result = await _mediator.Send(query, cancellationToken);
+            return Ok(new Response<StockSummaryDto>(data: result));
         }
 
         [HttpGet("availability")]

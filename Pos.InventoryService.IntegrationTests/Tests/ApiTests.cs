@@ -156,6 +156,25 @@ public class ApiTests : InventoryTest
     }
 
     [Fact]
+    public async Task StockList_HTTP_BindsFilterLevelAndOrderByName()
+    {
+        await Fixture.SeedBalanceAsync(5, product: Fixture.DecimalProductId, threshold: 5);
+        await Fixture.SeedBalanceAsync(50);
+        await using var app = await Start();
+        using var client = app.GetTestClient();
+        client.DefaultRequestHeaders.Add("X-Test-Role", InventoryRoles.TenantOwner);
+        client.DefaultRequestHeaders.Add("X-Test-Tenant", Fixture.TenantId.ToString());
+
+        var list = await client.GetStringAsync("/api/v1/StockBalances?parameter.pageNumber=1&parameter.pageSize=20" +
+            $"&parameter.orderKey=ProductName&parameter.filter.branchId={Fixture.BranchId}" +
+            "&parameter.filter.search=Ri&parameter.filter.level=Low");
+        list.Should().Contain("\"productNameEn\":\"Rice\"").And.Contain("\"totalCount\":1");
+
+        var summary = await client.GetStringAsync($"/api/v1/StockBalances/summary?branchId={Fixture.BranchId}");
+        summary.Should().Contain("\"totalCount\":2,\"lowCount\":1,\"outCount\":0");
+    }
+
+    [Fact]
     public void HistoryAndAlertControllers_ExposeNoMutationEndpoints()
     {
         var endpoints = Endpoints().Where(x => ((string)x[1]).Contains("StockMovements") || ((string)x[1]).Contains("LowStockAlerts"));

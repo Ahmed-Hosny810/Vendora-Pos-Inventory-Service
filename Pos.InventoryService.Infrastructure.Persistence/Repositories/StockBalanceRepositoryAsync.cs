@@ -6,6 +6,7 @@ using Pos.InventoryService.Application.Wrappers;
 using Pos.InventoryService.Domain.Models;
 using Pos.InventoryService.Infrastructure.Persistence.Contexts;
 using Pos.InventoryService.Infrastructure.Persistence.QueryExtensions;
+using Pos.InventoryService.Infrastructure.Persistence.ReadModels;
 
 
 namespace Pos.InventoryService.Infrastructure.Persistence.Repositories
@@ -77,31 +78,82 @@ namespace Pos.InventoryService.Infrastructure.Persistence.Repositories
                 .ToList();
         }
 
-        public async Task<PagedResponse<IEnumerable<StockBalance>>> GetStockBalancesPagedResponseAsync(Guid tenantId, StockBalanceFilter? filter, StockBalanceOrderKey orderKey, bool orderDescending, int pageNumber, int pageSize, CancellationToken cancellationToken)
+        public async Task<PagedResponse<IEnumerable<StockListItemDto>>> GetStockBalancesPagedResponseAsync(Guid tenantId, StockBalanceFilter? filter, StockBalanceOrderKey orderKey, bool orderDescending, int pageNumber, int pageSize, CancellationToken cancellationToken)
         {
             pageNumber = pageNumber <= 0 ? 1 : pageNumber;
             pageSize = pageSize <= 0 ? 10 : pageSize;
 
-            var query = _context.StockBalances.AsNoTracking();
+            var balances = _context.StockBalances
+                .AsNoTracking()
+                .ApplyFilters(tenantId, filter);
 
-            var filteredQuery = query.ApplyFilters(
-                tenantId,
-                filter);
+            var query = WithCatalogNames(balances)
+                .ApplySearch(filter?.Search);
 
-            var totalCount = await filteredQuery
+            var totalCount = await query
                 .CountAsync(cancellationToken);
 
-            var stockBalances = await filteredQuery
+            var items = await query
                .ApplyOrdering(orderKey, orderDescending)
                .Skip((pageNumber - 1) * pageSize)
                .Take(pageSize)
                .ToListAsync(cancellationToken);
 
-            return new PagedResponse<IEnumerable<StockBalance>>(
-                stockBalances,
+            return new PagedResponse<IEnumerable<StockListItemDto>>(
+                items,
                 pageNumber,
                 pageSize,
                 totalCount);
+        }
+
+        public async Task<StockSummaryDto> GetStockSummaryAsync(Guid tenantId, Guid branchId, CancellationToken cancellationToken)
+        {
+            var balances = _context.StockBalances
+                .AsNoTracking()
+                .Where(x => x.TenantId == tenantId && x.BranchId == branchId);
+
+            return new StockSummaryDto
+            {
+                TotalCount = await balances.CountAsync(cancellationToken),
+                LowCount = await balances.WhereLevel(StockLevel.Low).CountAsync(cancellationToken),
+                OutCount = await balances.WhereLevel(StockLevel.Out).CountAsync(cancellationToken)
+            };
+        }
+
+        // Joins the product, its variant (if any) and its unit from Catalog's tables.
+        private IQueryable<StockListItemDto> WithCatalogNames(IQueryable<StockBalance> balances)
+        {
+            return
+                from balance in balances
+                join product in _context.Set<InventoryProductReadModel>()
+                    on new { balance.TenantId, Id = balance.ProductId }
+                    equals new { product.TenantId, product.Id }
+                join unit in _context.Set<InventoryUnitReadModel>()
+                    on product.UnitId equals unit.Id
+                join variantRow in _context.Set<InventoryVariantReadModel>()
+                    on new { balance.TenantId, Id = balance.ProductVariantId }
+                    equals new { variantRow.TenantId, Id = (Guid?)variantRow.Id } into variantRows
+                from variant in variantRows.DefaultIfEmpty()
+                select new StockListItemDto
+                {
+                    Id = balance.Id,
+                    BranchId = balance.BranchId,
+                    ProductId = balance.ProductId,
+                    ProductVariantId = balance.ProductVariantId,
+                    ProductNameEn = product.NameEn,
+                    ProductNameAr = product.NameAr,
+                    // Not "variant != null": the variant has no key here, so SQL can't compare it.
+                    VariantName = variant!.Name,
+                    Sku = balance.ProductVariantId != null ? variant.Sku : product.Sku,
+                    UnitSymbol = unit.Symbol,
+                    IsDecimalAllowed = unit.IsDecimalAllowed,
+                    QuantityOnHand = balance.QuantityOnHand,
+                    QuantityReserved = balance.QuantityReserved,
+                    LowStockThreshold = balance.LowStockThreshold,
+                    RowVersion = balance.RowVersion,
+                    CreatedAt = balance.CreatedAt,
+                    UpdatedAt = balance.UpdatedAt
+                };
         }
     }
 }

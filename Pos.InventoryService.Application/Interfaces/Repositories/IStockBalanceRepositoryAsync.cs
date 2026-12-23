@@ -11,7 +11,7 @@ namespace Pos.InventoryService.Application.Interfaces.Repositories
 
         Task<IReadOnlyList<StockBalance>> GetBatchStockAvailabilityAsync(Guid tenantId,Guid branchId , List<StockAvailabilityItem> items, CancellationToken cancellationToken);
 
-        Task<PagedResponse<IEnumerable<StockBalance>>> GetStockBalancesPagedResponseAsync(
+        Task<PagedResponse<IEnumerable<StockListItemDto>>> GetStockBalancesPagedResponseAsync(
             Guid tenantId,
             StockBalanceFilter? filter,
             StockBalanceOrderKey orderKey,
@@ -19,5 +19,7 @@ namespace Pos.InventoryService.Application.Interfaces.Repositories
             int pageNumber,
             int pageSize,
             CancellationToken cancellationToken);
+
+        Task<StockSummaryDto> GetStockSummaryAsync(Guid tenantId, Guid branchId, CancellationToken cancellationToken);
     }
 }

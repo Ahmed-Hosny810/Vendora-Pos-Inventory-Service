@@ -13,6 +13,7 @@ public class StockAdjustmentConfiguration : IEntityTypeConfiguration<StockAdjust
         builder.Property(x => x.AdjustmentNumber).HasMaxLength(80).IsRequired();
         builder.Property(x => x.Status).HasMaxLength(30).IsRequired();
         builder.Property(x => x.Reason).HasMaxLength(300).IsRequired();
+        builder.Property(x => x.Note).HasMaxLength(300);
         builder.Property(x => x.RowVersion).IsRowVersion();
         builder.HasIndex(x => new { x.TenantId, x.AdjustmentNumber }).IsUnique();
     }

@@ -9,6 +9,7 @@ using Pos.InventoryService.Application.Features.StockAdjustments.Commands.Update
 using Pos.InventoryService.Application.Features.StockAdjustments.Commands.ApproveAdjustmentCommand;
 using Pos.InventoryService.Application.Features.StockAdjustments.Commands.CancelAdjustmentCommand;
 using Pos.InventoryService.Application.Features.StockAdjustments.Commands.PostAdjustmentCommand;
+using Pos.InventoryService.Application.Features.StockAdjustments.Commands.QuickAdjustment;
 using Pos.InventoryService.Application.Features.StockAdjustments.Queries.GetDetails;
 using Pos.InventoryService.Application.Features.StockAdjustments.DTOS;
 
@@ -94,6 +95,21 @@ namespace Pos.InventoryService.WebApi.Controllers.V1
                 return Conflict(new Response<string>(message: string.Join(", ", result.Errors)));
 
             return Ok(new Response<string>(data: "Operation completed successfully."));
+        }
+
+        // One item, changed and posted in one step.
+        [HttpPost("quick")]
+        [Authorize(Policy = InventoryPolicies.Approve)]
+        public async Task<IActionResult> Quick(
+            [FromBody] QuickStockAdjustmentCommand command,
+            CancellationToken cancellationToken)
+        {
+            var result = await _mediator.Send(command, cancellationToken);
+
+            if (result.IsFailure)
+                return Conflict(new Response<Guid>(message: string.Join(", ", result.Errors)));
+
+            return Ok(new Response<Guid>(data: result.Value));
         }
 
         [HttpPost("post")]

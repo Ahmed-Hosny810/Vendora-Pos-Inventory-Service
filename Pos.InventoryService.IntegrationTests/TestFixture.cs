@@ -82,29 +82,35 @@ public sealed class TestFixture : IDisposable
             db.Database.ExecuteSqlRaw("CREATE SCHEMA Catalog;");
             db.Database.ExecuteSqlRaw("""
                 CREATE TABLE branch.Branches (Id uniqueidentifier PRIMARY KEY, TenantId uniqueidentifier NOT NULL, Status nvarchar(30) NOT NULL, NameEn nvarchar(200) NOT NULL);
-                CREATE TABLE Catalog.Units (Id uniqueidentifier PRIMARY KEY, TenantId uniqueidentifier NULL, IsDecimalAllowed bit NOT NULL);
-                CREATE TABLE Catalog.Products (Id uniqueidentifier PRIMARY KEY, TenantId uniqueidentifier NOT NULL, UnitId uniqueidentifier NOT NULL, Status nvarchar(30) NOT NULL, TrackInventory bit NOT NULL, NameEn nvarchar(200) NOT NULL);
-                CREATE TABLE Catalog.ProductVariants (Id uniqueidentifier PRIMARY KEY, TenantId uniqueidentifier NOT NULL, ProductId uniqueidentifier NOT NULL, Status nvarchar(30) NOT NULL, Name nvarchar(200) NOT NULL);
+                CREATE TABLE Catalog.Units (Id uniqueidentifier PRIMARY KEY, TenantId uniqueidentifier NULL, IsDecimalAllowed bit NOT NULL, Symbol nvarchar(20) NOT NULL);
+                CREATE TABLE Catalog.Products (Id uniqueidentifier PRIMARY KEY, TenantId uniqueidentifier NOT NULL, UnitId uniqueidentifier NOT NULL, Status nvarchar(30) NOT NULL, TrackInventory bit NOT NULL, NameEn nvarchar(200) NOT NULL, NameAr nvarchar(200) NULL, Sku nvarchar(100) NULL);
+                CREATE TABLE Catalog.ProductVariants (Id uniqueidentifier PRIMARY KEY, TenantId uniqueidentifier NOT NULL, ProductId uniqueidentifier NOT NULL, Status nvarchar(30) NOT NULL, Name nvarchar(200) NOT NULL, Sku nvarchar(100) NULL);
                 """);
             db.Database.ExecuteSqlInterpolated($"INSERT INTO branch.Branches VALUES ({BranchId},{TenantId},'Active','Main'),({OtherBranchId},{TenantId},'Active','Other')");
-            db.Database.ExecuteSqlInterpolated($"INSERT INTO Catalog.Units VALUES ({UnitId},{TenantId},0),({DecimalUnitId},{TenantId},1)");
+            db.Database.ExecuteSqlInterpolated($"INSERT INTO Catalog.Units VALUES ({UnitId},{TenantId},0,'pc'),({DecimalUnitId},{TenantId},1,'kg')");
             foreach (var p in new[] { ProductId, DecimalProductId, VariantProductId, NonTrackedProductId })
-                db.Database.ExecuteSqlInterpolated($"INSERT INTO Catalog.Products VALUES ({p},{TenantId},{(p == DecimalProductId ? DecimalUnitId : UnitId)},'Active',{p != NonTrackedProductId},'Coffee')");
-            db.Database.ExecuteSqlInterpolated($"INSERT INTO Catalog.ProductVariants VALUES ({VariantId},{TenantId},{VariantProductId},'Active','Small'),({OtherVariantId},{TenantId},{VariantProductId},'Active','Large')");
+                db.Database.ExecuteSqlInterpolated($"INSERT INTO Catalog.Products VALUES ({p},{TenantId},{(p == DecimalProductId ? DecimalUnitId : UnitId)},'Active',{p != NonTrackedProductId},{NameOf(p)},NULL,{SkuOf(p)})");
+            db.Database.ExecuteSqlInterpolated($"INSERT INTO Catalog.ProductVariants VALUES ({VariantId},{TenantId},{VariantProductId},'Active','Small','SHIRT-S'),({OtherVariantId},{TenantId},{VariantProductId},'Active','Large','SHIRT-L')");
         }
         else
         {
             db.AddRange(new InventoryBranchReadModel { Id = BranchId, TenantId = TenantId, Status = "Active" },
                 new InventoryBranchReadModel { Id = OtherBranchId, TenantId = TenantId, Status = "Active" });
-            db.AddRange(new InventoryUnitReadModel { Id = UnitId, TenantId = TenantId },
-                new InventoryUnitReadModel { Id = DecimalUnitId, TenantId = TenantId, IsDecimalAllowed = true });
+            db.AddRange(new InventoryUnitReadModel { Id = UnitId, TenantId = TenantId, Symbol = "pc" },
+                new InventoryUnitReadModel { Id = DecimalUnitId, TenantId = TenantId, IsDecimalAllowed = true, Symbol = "kg" });
             foreach (var p in new[] { ProductId, DecimalProductId, VariantProductId, NonTrackedProductId })
-                db.Add(new InventoryProductReadModel { Id = p, TenantId = TenantId, UnitId = p == DecimalProductId ? DecimalUnitId : UnitId, Status = "Active", TrackInventory = p != NonTrackedProductId });
-            db.AddRange(new InventoryVariantReadModel { Id = VariantId, TenantId = TenantId, ProductId = VariantProductId, Status = "Active" },
-                new InventoryVariantReadModel { Id = OtherVariantId, TenantId = TenantId, ProductId = VariantProductId, Status = "Active" });
+                db.Add(new InventoryProductReadModel { Id = p, TenantId = TenantId, UnitId = p == DecimalProductId ? DecimalUnitId : UnitId, Status = "Active", TrackInventory = p != NonTrackedProductId, NameEn = NameOf(p), Sku = SkuOf(p) });
+            db.AddRange(new InventoryVariantReadModel { Id = VariantId, TenantId = TenantId, ProductId = VariantProductId, Status = "Active", Name = "Small", Sku = "SHIRT-S" },
+                new InventoryVariantReadModel { Id = OtherVariantId, TenantId = TenantId, ProductId = VariantProductId, Status = "Active", Name = "Large", Sku = "SHIRT-L" });
             db.SaveChanges();
         }
     }
+
+    private string NameOf(Guid product) =>
+        product == DecimalProductId ? "Rice" : product == VariantProductId ? "Shirt" : "Coffee";
+
+    private string? SkuOf(Guid product) =>
+        product == DecimalProductId ? "RICE-1" : product == VariantProductId ? "SHIRT" : null;
 
     public async Task<T> SendAsync<T>(IRequest<T> request)
     {

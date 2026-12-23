@@ -22,6 +22,9 @@ public class GetStockBalancesQueryValidator : AbstractValidator<GetStockBalances
                 RuleFor(x => x.Parameter.Filter!.ProductVariantId)
                     .Must(id => !id.HasValue || id.Value != Guid.Empty)
                     .WithMessage("ProductVariantId must be null or a non-empty GUID.");
+
+                RuleFor(x => x.Parameter.Filter!.Search).MaximumLength(200);
+                RuleFor(x => x.Parameter.Filter!.Level).IsInEnum();
             });
         });
     }

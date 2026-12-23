@@ -1,5 +1,4 @@
-﻿using AutoMapper;
-using MediatR;
+﻿using MediatR;
 using Pos.InventoryService.Application.Features.StockMovements.DTOS;
 using Pos.InventoryService.Application.Interfaces.Repositories;
 using Pos.InventoryService.Application.Interfaces.Services;
@@ -16,16 +15,13 @@ namespace Pos.InventoryService.Application.Features.StockMovements.Queries.GetMo
     {
         private readonly IStockMovementRepository _stockMovementRepository;
         private readonly ICurrentUserService _currentUserService;
-        private readonly IMapper _mapper;
 
         public GetStockMovementsHistoryHandler(
             IStockMovementRepository stockMovementRepository,
-            ICurrentUserService currentUserService,
-            IMapper mapper)
+            ICurrentUserService currentUserService)
         {
             _stockMovementRepository = stockMovementRepository;
             _currentUserService = currentUserService;
-            _mapper = mapper;
         }
         public async Task<PagedResponse<IEnumerable<StockMovementDto>>> Handle(GetStockMovementsHistory request, CancellationToken cancellationToken)
         {
@@ -36,16 +32,8 @@ namespace Pos.InventoryService.Application.Features.StockMovements.Queries.GetMo
                 throw new UnauthorizedAccessException("TenantId claim is missing or invalid.");
             }
 
-            var movements = await _stockMovementRepository.GetMovementsHistoryPagedAsync(tenantId.Value, request.Parameter.Filter,
+            return await _stockMovementRepository.GetMovementsHistoryPagedAsync(tenantId.Value, request.Parameter.Filter,
                 request.Parameter.OrderKey, request.Parameter.OrderDescending, request.Parameter.PageNumber, request.Parameter.PageSize, cancellationToken);
-
-            var dto = _mapper.Map<IEnumerable<StockMovementDto>>(movements.Data);
-
-            return new PagedResponse<IEnumerable<StockMovementDto>>(
-                dto,
-                movements.PageNumber,
-                movements.PageSize,
-                movements.TotalCount);
         }
     }
 
